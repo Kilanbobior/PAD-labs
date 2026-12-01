@@ -77,8 +77,10 @@ class OutboxRelay:
         M = self.outbox.model
         sent = 0
         async with self.sm() as s:
-            rows = (await s.execute(select(M).where(M.published_at.is_(None))
-                                    .order_by(M.created_at).limit(100))).scalars().all()
+            # FOR UPDATE SKIP LOCKED: при нескольких репликах сервиса каждая берёт свои строки (в Postgres;
+            # SQLite в тестах это игнорирует)
+            rows = (await s.execute(select(M).where(M.published_at.is_(None)).order_by(M.created_at).limit(100)
+                                    .with_for_update(skip_locked=True))).scalars().all()
             for row in rows:
                 try:
                     await self.bus.publish(row.payload)

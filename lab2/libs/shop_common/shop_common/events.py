@@ -220,7 +220,7 @@ class RedisStreamsBus(EventBus):
 
 def create_bus(settings) -> EventBus:
     if settings.broker == "rabbitmq":
-        return RabbitMQBus(settings.rabbitmq_url, settings.event_max_attempts)
+        return RabbitMQBus(settings.rabbitmq_url, settings.event_max_attempts, settings.broker_connect_retries)
     if settings.broker == "redis":
         return RedisStreamsBus(settings.redis_url, settings.event_max_attempts)
     if settings.broker == "memory":

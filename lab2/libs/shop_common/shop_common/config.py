@@ -19,6 +19,7 @@ class BaseServiceSettings(BaseSettings):
     broker: str = "rabbitmq"                  # rabbitmq | redis | memory
     rabbitmq_url: str = "amqp://guest:guest@localhost:5672/"
     redis_url: str = "redis://localhost:6379/0"
+    broker_connect_retries: int = 30          # сколько раз ждать брокер при старте
     event_max_attempts: int = 3               # попыток обработать событие, потом — в dead-letter очередь
 
     auth_url: str = "http://localhost:8001"   # откуда брать публичный ключ для проверки JWT

@@ -9,6 +9,7 @@ from decimal import Decimal
 
 from fastapi import FastAPI
 from sqlalchemy import func, select, update
+from sqlalchemy.exc import IntegrityError
 
 from app.config import settings
 from app.models import Base, Category, Product, Reservation
@@ -44,15 +45,18 @@ async def seed(app: FastAPI) -> None:
     async with app.state.sessionmaker() as s:
         if await s.scalar(select(func.count()).select_from(Product)):
             return
-        for (cname, slug), items in DEMO.items():
-            c = Category(name=cname, slug=slug)
-            s.add(c)
-            await s.flush()
-            for sku, name, desc, price, stock in items:
-                s.add(Product(sku=sku, name=name, description=desc, price=Decimal(price), stock=stock,
-                              category_id=c.id, currency=settings.currency))
-        await s.commit()
-        log.info("demo catalog seeded")
+        try:                                  # каталог может параллельно заполнять соседняя реплика
+            for (cname, slug), items in DEMO.items():
+                c = Category(name=cname, slug=slug)
+                s.add(c)
+                await s.flush()
+                for sku, name, desc, price, stock in items:
+                    s.add(Product(sku=sku, name=name, description=desc, price=Decimal(price), stock=stock,
+                                  category_id=c.id, currency=settings.currency))
+            await s.commit()
+            log.info("demo catalog seeded")
+        except IntegrityError:
+            await s.rollback()
 
 
 async def on_order_cancelled(session, event, app) -> None:

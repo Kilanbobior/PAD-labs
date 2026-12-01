@@ -5,21 +5,42 @@
 БД:        auth_db (accounts, refresh_tokens, signing_keys, outbox)"""
 import logging
 
+import time
+
 from fastapi import FastAPI
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from app.config import settings
 from app.crypto import hash_password, new_keypair
 from app.models import Account, Base, SigningKey
 from app.routes import router
 from shop_common.app import ServiceSpec, create_service_app
-from shop_common.security import LocalKeyProvider
+from shop_common.security import PublicKeyProvider
 
 log = logging.getLogger("auth")
-keys = LocalKeyProvider()
+
+
+class DbKeyProvider(PublicKeyProvider):
+    """Публичные ключи берутся прямо из auth_db (без HTTP к самому себе). При нескольких репликах auth-service
+    ключ, созданный соседней репликой, подхватывается при первом токене с незнакомым kid."""
+
+    def __init__(self):
+        super().__init__("http://unused", ttl=60.0)
+        self.sessionmaker = None
+
+    async def refresh(self) -> None:
+        async with self.sessionmaker() as s:
+            rows = (await s.execute(select(SigningKey).where(SigningKey.active.is_(True)))).scalars().all()
+        self.keys = {k.kid: k.public_pem for k in rows}
+        self.fetched_at = time.monotonic()
+
+
+keys = DbKeyProvider()
 
 
 async def startup(app: FastAPI) -> None:
+    keys.sessionmaker = app.state.sessionmaker
     async with app.state.sessionmaker() as s:
         # ключ подписи: создаётся один раз и хранится в auth_db
         active = (await s.execute(select(SigningKey).where(SigningKey.active.is_(True)))).scalars().all()
@@ -33,13 +54,16 @@ async def startup(app: FastAPI) -> None:
         # администратор магазина
         email = settings.admin_email.lower()
         if not await s.scalar(select(Account.id).where(Account.email == email)):
-            acc = Account(email=email, password_hash=hash_password(settings.admin_password), role="admin")
-            s.add(acc)
-            await s.flush()
-            app.state.outbox.add(s, "user.registered", {"user_id": str(acc.id), "email": email,
-                                                        "full_name": settings.admin_name, "role": "admin"})
-            await s.commit()
-            log.info("admin account created", extra={"email": email})
+            try:                              # при нескольких репликах администратора может создать соседняя
+                acc = Account(email=email, password_hash=hash_password(settings.admin_password), role="admin")
+                s.add(acc)
+                await s.flush()
+                app.state.outbox.add(s, "user.registered", {"user_id": str(acc.id), "email": email,
+                                                            "full_name": settings.admin_name, "role": "admin"})
+                await s.commit()
+                log.info("admin account created", extra={"email": email})
+            except IntegrityError:
+                await s.rollback()
 
 
 def build(bus=None) -> FastAPI:
