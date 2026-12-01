@@ -1,0 +1,7 @@
+# Все ресурсы магазина живут в отдельном namespace: kubectl -n shop get pods
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: shop
+  labels:
+    app.kubernetes.io/part-of: online-shop
