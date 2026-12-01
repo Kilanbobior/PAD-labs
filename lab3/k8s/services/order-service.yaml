@@ -1,0 +1,17 @@
+# order-service: внутренний адрес http://order-service:8000 (DNS кластера), балансировка между репликами
+apiVersion: v1
+kind: Service
+metadata:
+  name: order-service
+  labels:
+    app.kubernetes.io/name: order-service
+    app.kubernetes.io/component: backend
+    app.kubernetes.io/part-of: online-shop
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: order-service
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
