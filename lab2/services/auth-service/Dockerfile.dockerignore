@@ -1,0 +1,10 @@
+# .dockerignore только для этого Dockerfile (BuildKit): по умолчанию исключаем всё,
+# в контекст сборки попадают лишь файлы, нужные auth-service.
+*
+!libs/shop_common/pyproject.toml
+!libs/shop_common/requirements.txt
+!libs/shop_common/shop_common
+!services/auth-service/requirements.txt
+!services/auth-service/app
+**/__pycache__
+**/*.pyc

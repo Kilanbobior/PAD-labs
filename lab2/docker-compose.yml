@@ -73,6 +73,7 @@ services:
   auth-service:
     <<: *service
     build: { context: ., dockerfile: services/auth-service/Dockerfile }
+    image: shop/auth-service:1.0
     environment:
       <<: *env
       SERVICE_NAME: auth-service
@@ -83,6 +84,7 @@ services:
   user-service:
     <<: *service
     build: { context: ., dockerfile: services/user-service/Dockerfile }
+    image: shop/user-service:1.0
     environment:
       <<: *env
       SERVICE_NAME: user-service
@@ -91,6 +93,7 @@ services:
   product-service:
     <<: *service
     build: { context: ., dockerfile: services/product-service/Dockerfile }
+    image: shop/product-service:1.0
     environment:
       <<: *env
       SERVICE_NAME: product-service
@@ -99,6 +102,7 @@ services:
   order-service:
     <<: *service
     build: { context: ., dockerfile: services/order-service/Dockerfile }
+    image: shop/order-service:1.0
     environment:
       <<: *env
       SERVICE_NAME: order-service
@@ -109,6 +113,7 @@ services:
   payment-service:
     <<: *service
     build: { context: ., dockerfile: services/payment-service/Dockerfile }
+    image: shop/payment-service:1.0
     environment:
       <<: *env
       SERVICE_NAME: payment-service
@@ -118,6 +123,7 @@ services:
   notification-service:
     <<: *service
     build: { context: ., dockerfile: services/notification-service/Dockerfile }
+    image: shop/notification-service:1.0
     environment:
       <<: *env
       SERVICE_NAME: notification-service
@@ -128,6 +134,7 @@ services:
   # ── API Gateway ───────────────────────────────────────────────────────────────────────────────────
   gateway:
     build: { context: ., dockerfile: gateway/Dockerfile }
+    image: shop/gateway:1.0
     restart: unless-stopped
     environment:
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
@@ -152,9 +159,10 @@ services:
   # ── фронтенд (UI, не микросервис) ─────────────────────────────────────────────────────────────────
   frontend:
     build: { context: ., dockerfile: frontend/Dockerfile }
+    image: shop/frontend:1.0
     restart: unless-stopped
     ports:
-      - "${FRONTEND_PORT:-3000}:80"      # витрина магазина: http://localhost:3000
+      - "${FRONTEND_PORT:-3000}:8080"      # витрина магазина: http://localhost:3000
     depends_on:
       gateway: { condition: service_healthy }
 

@@ -7,21 +7,10 @@ name = "shop-common"
 version = "1.0.0"
 description = "Общая библиотека микросервисов магазина: логи, ошибки, JWT, события, outbox, HTTP-клиент, health"
 requires-python = ">=3.11"
-dependencies = [                 # версии зафиксированы: с ними прогнаны все тесты
-  "fastapi==0.162.0",
-  "starlette==0.52.1",
-  "uvicorn[standard]==0.54.0",
-  "pydantic==2.12.3",
-  "pydantic-settings==2.16.3",
-  "sqlalchemy[asyncio]==2.1.9",
-  "asyncpg==0.32.0",
-  "pyjwt[crypto]==2.15.0",
-  "cryptography==50.0.1",
-  "httpx==0.28.1",
-  "aio-pika==10.2.3",
-  "redis==8.1.0",
-  "email-validator==2.4.0",
-]
+dynamic = ["dependencies"]                 # список — в requirements.txt
+
+[tool.setuptools.dynamic]
+dependencies = { file = ["requirements.txt"] }
 
 [tool.setuptools.packages.find]
 include = ["shop_common*"]
