@@ -3,6 +3,9 @@
 set -euo pipefail
 LAB3="$(cd "$(dirname "$0")/.." && pwd)"
 minikube status >/dev/null 2>&1 || minikube start --driver=docker --cpus=4 --memory=4096
+for addon in storage-provisioner default-storageclass; do
+  for i in 1 2 3 4 5 6; do minikube addons enable "$addon" >/dev/null 2>&1 && break; sleep 10; done
+done
 "$LAB3/docker/build-images.sh"
 for img in auth-service user-service product-service order-service payment-service notification-service gateway frontend; do
   minikube image load "shop/${img}:1.0" --overwrite=true      # работает с любым runtime Minikube (docker/containerd)

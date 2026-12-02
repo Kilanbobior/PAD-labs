@@ -102,6 +102,16 @@ powershell -ExecutionPolicy Bypass -File lab3\scripts\port-forward.ps1   # ос�
 
 Другой способ открыть витрину: `minikube service frontend -n shop`.
 
+**Повторный запуск** (например, на защите) — ничего ставить и собирать не нужно:
+
+```powershell
+minikube start                                                            # кластер с магазином и данными
+powershell -ExecutionPolicy Bypass -File lab3\scripts\port-forward.ps1
+```
+
+`deploy.ps1` нужен только в первый раз, после `minikube delete` или если контейнер Minikube пропал из Docker
+(тогда Minikube пишет «container is missing, will recreate» и создаёт пустой кластер).
+
 Остановить и удалить всё:
 
 ```powershell

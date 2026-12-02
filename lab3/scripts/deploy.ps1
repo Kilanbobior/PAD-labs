@@ -14,6 +14,14 @@ if ($LASTEXITCODE -ne 0) {
     minikube start --driver=docker --cpus=$Cpus --memory=$MemoryMb
     if ($LASTEXITCODE -ne 0) { throw "minikube start не удался" }
 }
+# хранилище для PVC (Postgres, RabbitMQ): при старте Minikube эти дополнения иногда не успевают включиться
+foreach ($addon in "storage-provisioner", "default-storageclass") {
+    for ($i = 0; $i -lt 6; $i++) {
+        minikube addons enable $addon *> $null
+        if ($LASTEXITCODE -eq 0) { break }
+        Start-Sleep 10
+    }
+}
 
 Write-Host "`n[2/5] Сборка образов в Docker Desktop и загрузка их в Minikube (imagePullPolicy: Never)" -ForegroundColor Cyan
 & (Join-Path $lab3 "docker\build-images.ps1")
