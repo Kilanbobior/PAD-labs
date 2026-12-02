@@ -72,8 +72,16 @@ class OutboxRelay:
     def __init__(self, outbox: Outbox, sessionmaker: async_sessionmaker, bus: EventBus, interval: float = 1.0):
         self.outbox, self.sm, self.bus, self.interval = outbox, sessionmaker, bus, interval
         self.task: asyncio.Task | None = None
+        self._lock: asyncio.Lock | None = None
 
     async def flush(self) -> int:
+        # один flush за раз в процессе: фоновая задача и явный вызов не должны работать с outbox одновременно
+        if self._lock is None:
+            self._lock = asyncio.Lock()
+        async with self._lock:
+            return await self._flush()
+
+    async def _flush(self) -> int:
         M = self.outbox.model
         sent = 0
         async with self.sm() as s:
@@ -115,8 +123,15 @@ class OutboxRelay:
         self.task = asyncio.create_task(self._run(), name="outbox-relay")
 
     async def stop(self) -> None:
+        """Остановить и ДОЖДАТЬСЯ фоновую задачу: иначе её сессия БД может остаться открытой, когда пул соединений
+        уже закрывается (engine.dispose), и остановка сервиса зависнет."""
         if self.task:
             self.task.cancel()
+            try:
+                await self.task
+            except asyncio.CancelledError:
+                pass
+            self.task = None
 
 
 def idempotent_handler(sessionmaker: async_sessionmaker, inbox_model, fn) -> Handler:
