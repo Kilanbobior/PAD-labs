@@ -40,8 +40,9 @@
 
 - **Docker** (multi-stage образы на `python:3.12-slim`, nginx-unprivileged) — см. [docker/README.md](docker/README.md).
 - **Kubernetes** в **Minikube** (драйвер docker, работает поверх Docker Desktop).
-- **kustomize**, встроенный в `kubectl` (`kubectl apply -k`): применяет все манифесты одной командой, добавляет
-  namespace и создаёт Secret из файла, которого нет в Git.
+- **kustomize**, встроенный в `kubectl` (`kubectl apply -k`): применяет все манифесты одной командой и добавляет
+  namespace.
+- **GitHub Actions + GitHub Container Registry + Argo CD** — CI/CD (раздел «CI/CD»).
 - Инфраструктура в кластере: PostgreSQL 16, RabbitMQ 3.13, Redis 7, Mailpit.
 
 ## 3. Структура
@@ -51,8 +52,9 @@ lab3/
 ├── README.md
 ├── docker/                     README про Dockerfile'ы, build-images.ps1 / .sh
 ├── scripts/                    deploy.ps1 / deploy.sh (всё под ключ), port-forward.ps1
+├── cd/                         CD: argocd-application.yaml, install-argocd.ps1, gitops/ (те же манифесты, образы из ghcr.io)
 └── k8s/
-    ├── kustomization.yaml      что применять + генерация Secret
+    ├── kustomization.yaml      что применять
     ├── namespace.yaml
     ├── configmaps/             shop-config.yaml, postgres-init.yaml
     ├── secrets/                secrets.env.example (шаблон в Git); secrets.env — создаётся скриптом, в .gitignore
@@ -139,7 +141,8 @@ minikube stop                        # остановить кластер (mini
 - `ADMIN_PASSWORD`.
 
 В Git лежит только шаблон `secrets.env.example`. Настоящий `secrets.env` со случайными паролями генерирует
-`deploy.ps1`, и он исключён через `.gitignore`. kustomize превращает этот файл в Secret.
+`deploy.ps1`, и он исключён через `.gitignore`. Из этого файла скрипт создаёт Secret командой
+`kubectl -n shop create secret generic shop-secrets --from-env-file=…`. В Git Secret не попадает ни в каком виде.
 
 Строка подключения к БД собирается в манифесте из ConfigMap и Secret подстановкой переменных Kubernetes, поэтому
 пароль не появляется ни в образе, ни в ConfigMap:
@@ -184,6 +187,65 @@ minikube stop                        # остановить кластер (mini
 - `allowPrivilegeEscalation: false`, `capabilities: drop: [ALL]`.
 
 **Обновление без простоя:** `RollingUpdate` с `maxUnavailable: 0`.
+
+## CI/CD
+
+Workflow `.github/workflows/ci-cd.yml` в корне репозитория. Результаты видны во вкладке **Actions** на GitHub.
+
+```
+git push ──► CI: тесты lab1 · unit-тесты lab2 · docker compose + e2e · проверка манифестов · деплой в kind
+                  │ (всё зелёное и это ветка main)
+                  ▼
+             CD: publish — образы 8 сервисов → ghcr.io/kilanbobior/online-shop:<сервис>-<sha>
+                  ▼
+                 release — коммит в lab3/cd/gitops/kustomization.yaml с новыми тегами образов
+                  ▼
+             Argo CD в Minikube замечает коммит в main → rolling update подов (без простоя)
+```
+
+**CI** проверяет каждый push:
+- 17 тестов lab1;
+- 64 unit-теста lab2;
+- всю систему в docker compose со сквозными тестами;
+- манифесты Kubernetes;
+- настоящий деплой в кластер kind: покупка, e2e, масштабирование до 3 реплик, восстановление удалённого пода.
+
+**CD устроен по модели GitOps (pull):**
+- GitHub не имеет доступа к кластеру, и это не нужно;
+- источник правды — Git: в `lab3/cd/gitops` записано, какие версии образов должны работать;
+- Argo CD внутри кластера сам забирает изменения из репозитория и приводит кластер к этому состоянию;
+- если поменять что-то в кластере руками, Argo CD вернёт как в Git (`selfHeal`).
+
+Этот способ работает и для локального Minikube, до которого GitHub достучаться не может.
+
+### Подключить CD (один раз)
+
+1. Сделать push в `main` и дождаться в Actions зелёного пайплайна. Job'ы `CD · publish` и `CD · release` выложат
+   образы и закоммитят их теги.
+2. Сделать пакет образов публичным, чтобы кластер мог их скачать без пароля: GitHub → профиль → **Packages** →
+   `online-shop` → **Package settings** → **Change visibility** → **Public**.
+3. Обновить локальную копию (`git pull`) и установить Argo CD в Minikube:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File lab3\cd\install-argocd.ps1
+   ```
+   Скрипт ставит Argo CD, создаёт Secret и подключает Application `online-shop`
+   (`repoURL: https://github.com/Kilanbobior/PAD-labs.git`, путь `lab3/cd/gitops`). В конце он печатает пароль
+   от веб-интерфейса.
+
+### Показать CD на защите
+
+```powershell
+kubectl -n argocd get applications                     # online-shop  Synced  Healthy
+kubectl -n argocd port-forward svc/argocd-server 8080:443   # https://localhost:8080, логин admin: дерево ресурсов
+# любое изменение кода → git commit → git push
+# → Actions: CI → publish → release (коммит «cd: deploy <sha>»)
+# → через 1–3 минуты Argo CD обновит поды:
+kubectl -n shop get pods -w
+kubectl -n shop get deployment order-service -o jsonpath="{.spec.template.spec.containers[0].image}"   # новый тег
+```
+
+Локальный способ (`scripts/deploy.ps1`, образы `shop/*:1.0` прямо в Minikube) и GitOps-способ — два варианта
+развёртывания одного и того же. Если установлен Argo CD, он управляет namespace `shop` и приводит его к версии из Git.
 
 ## 8. Демонстрация (на защите)
 

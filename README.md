@@ -11,4 +11,14 @@
 Код лабораторной №3 — это сервисы лабораторной №2: Dockerfile'ы лежат рядом с кодом в `lab2/`, манифесты
 Kubernetes и скрипты развёртывания — в `lab3/`.
 
+## CI/CD
+
+`.github/workflows/ci-cd.yml` (вкладка **Actions** на GitHub):
+- **CI** на каждый push: тесты lab1 и lab2, вся система в docker compose со сквозными тестами, проверка
+  Kubernetes-манифестов и настоящий деплой в кластер kind (покупка, масштабирование, восстановление пода);
+- **CD** на push в `main` после зелёного CI: образы всех сервисов публикуются в GitHub Container Registry,
+  новые теги коммитятся в `lab3/cd/gitops`, и Argo CD в Kubernetes сам разворачивает новую версию (GitOps).
+
+Подробно — [lab3/README.md](lab3/README.md#cicd).
+
 Секреты в репозиторий не попадают: `.env` и `lab3/k8s/secrets/secrets.env` исключены, в Git только шаблоны.

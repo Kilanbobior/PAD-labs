@@ -17,6 +17,8 @@ if [ ! -f "$SECRETS" ]; then
     echo "$k=$v"
   done > "$SECRETS"
 fi
+kubectl apply -f "$LAB3/k8s/namespace.yaml"
+kubectl -n shop create secret generic shop-secrets --from-env-file="$SECRETS" --dry-run=client -o yaml | kubectl apply -f -
 kubectl apply -k "$LAB3/k8s"
 kubectl -n shop rollout status statefulset/postgres --timeout=300s
 kubectl -n shop rollout status statefulset/rabbitmq --timeout=300s

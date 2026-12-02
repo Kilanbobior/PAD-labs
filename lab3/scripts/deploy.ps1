@@ -1,7 +1,7 @@
 ﻿# Развёртывание всего магазина в Minikube одной командой (Windows PowerShell):
 #   powershell -ExecutionPolicy Bypass -File lab3\scripts\deploy.ps1
 # 1) запускает Minikube  2) собирает образы в Docker Desktop и загружает их в Minikube  3) создаёт secrets.env со случайными
-# паролями (если его ещё нет)  4) kubectl apply -k k8s  5) ждёт, пока все Deployment'ы станут Available.
+# паролями (если его ещё нет) и Secret shop-secrets из него  4) kubectl apply -k k8s  5) ждёт готовности всех Deployment'ов.
 param([int]$Cpus = 4, [int]$MemoryMb = 4096)
 $ErrorActionPreference = "Continue"     # ошибки внешних команд проверяем по $LASTEXITCODE
 $lab3 = Split-Path -Parent $PSScriptRoot
@@ -44,6 +44,9 @@ if (-not (Test-Path $secrets)) {
     [IO.File]::WriteAllText($secrets, (($lines -join "`n") + "`n"))     # UTF-8 без BOM, переводы строк LF
     Write-Host "   создан $secrets (случайные пароли, в Git не попадает)"
 } else { Write-Host "   уже есть $secrets" }
+kubectl apply -f (Join-Path $k8s "namespace.yaml")
+kubectl -n shop create secret generic shop-secrets --from-env-file=$secrets --dry-run=client -o yaml | kubectl apply -f -
+if ($LASTEXITCODE -ne 0) { throw "Не удалось создать Secret shop-secrets" }
 
 Write-Host "`n[4/5] kubectl apply -k k8s" -ForegroundColor Cyan
 kubectl apply -k $k8s
