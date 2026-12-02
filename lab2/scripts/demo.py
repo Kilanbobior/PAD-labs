@@ -70,6 +70,8 @@ def main() -> None:
     step(2, "Регистрация (auth-service) → событие user.registered → профиль (user-service) и письмо (notification)")
     email = f"demo-{uuid.uuid4().hex[:6]}@example.com"
     code, r = api("POST", "/api/auth/register", {"email": email, "password": "Secret123!", "full_name": "Demo Buyer"})
+    if code == 429:
+        sys.exit("Сработал rate limit на регистрацию/вход (10 в минуту с одного IP) — подождите минуту и повторите.")
     say(f"{code} id={r['id']} email={email}")
     code, r = api("POST", "/api/auth/register", {"email": email, "password": "Secret123!", "full_name": "Demo Buyer"})
     say(f"повторная регистрация: {code} {r['error']['code']}", YELLOW)

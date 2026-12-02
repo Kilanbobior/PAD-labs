@@ -145,6 +145,50 @@ GET   /health   GET /ready               у каждого сервиса и gat
 GET   /api/status                        готовность всех сервисов
 ```
 
+## Configuration
+
+Вся конфигурация передаётся через переменные окружения (принцип 12-factor). В каждом сервисе она описана в
+`app/config.py` классом pydantic-settings: там типы и безопасные значения по умолчанию для локального запуска.
+Значения задаются в `docker-compose.yml`, секреты — в `.env` (шаблон — `.env.example`). В Kubernetes те же
+переменные приходят из ConfigMap и Secret (lab3). Код и образы при этом не меняются.
+
+| Переменная | Где | Назначение |
+|---|---|---|
+| `DATABASE_URL` | все сервисы | своя база сервиса (`postgresql+asyncpg://<svc>_svc:<пароль>@postgres:5432/<svc>_db`) |
+| `BROKER`, `RABBITMQ_URL` | все сервисы | брокер событий (`rabbitmq`; `redis` — Redis Streams для запуска без Docker) |
+| `AUTH_URL` | все сервисы | откуда брать публичный ключ JWT |
+| `USER_SERVICE_URL`, `PRODUCT_SERVICE_URL`, `ORDER_SERVICE_URL` | order, payment | адреса соседей для REST |
+| `INTERNAL_TOKEN` | все сервисы | секрет для `/internal/*` |
+| `LOG_LEVEL` | все | уровень логов |
+| `DB_CONNECT_RETRIES`, `BROKER_CONNECT_RETRIES` | все | сколько ждать БД и брокер при старте |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | auth | администратор, создаётся при первом запуске |
+| `SMTP_HOST`, `SMTP_PORT` | notification | почтовый сервер (Mailpit); пусто — письма только в лог и БД |
+| `PROVIDER_LATENCY_MS`, `PROVIDER_TIMEOUT_S`, `MAX_AMOUNT` | payment | имитация платёжного провайдера |
+| `REDIS_URL`, `RATE_LIMIT_PER_MINUTE`, `AUTH_RATE_LIMIT_PER_MINUTE` | gateway | rate limiting |
+
+## Примеры использования
+
+```bash
+# регистрация и вход
+curl -X POST localhost:8000/api/auth/register -H "Content-Type: application/json" \
+     -d '{"email":"ann@example.com","password":"Secret123!","full_name":"Ann"}'
+TOKEN=$(curl -s -X POST localhost:8000/api/auth/login -H "Content-Type: application/json" \
+     -d '{"email":"ann@example.com","password":"Secret123!"}' | python -c "import sys,json;print(json.load(sys.stdin)['access_token'])")
+
+# адрес доставки, каталог, заказ, оплата
+curl -X PATCH localhost:8000/api/users/me -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+     -d '{"address":{"country":"Moldova","city":"Chisinau","street":"Stefan cel Mare 1"}}'
+curl "localhost:8000/api/products?category=books&max_price=500"
+curl -X POST localhost:8000/api/orders -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+     -d '{"items":[{"product_id":"<id из каталога>","quantity":2}]}'
+curl -X POST localhost:8000/api/payments/<order_id>/pay -H "Authorization: Bearer $TOKEN" \
+     -H "Content-Type: application/json" -d '{"card_token":"tok_visa"}'
+curl localhost:8000/api/orders/<order_id>/summary -H "Authorization: Bearer $TOKEN"     # заказ + платёж
+```
+
+Удобнее всего — **витрина** http://localhost:3000, **Swagger** http://localhost:8000/docs или `python scripts/demo.py`
+(весь сценарий покупки по шагам, включая отказ оплаты и возврат товара на склад).
+
 ## Обязательные требования — где реализованы
 
 | Требование | Реализация |
@@ -180,7 +224,7 @@ GET   /api/status                        готовность всех серв�
 | Кэш / счётчики | **Redis** | атомарные счётчики с TTL для rate limiting, общие для всех экземпляров gateway | счётчики в памяти gateway — не работают при нескольких экземплярах |
 | Аутентификация | **JWT RS256** | асимметричная подпись: проверять может любой сервис, выпускать — только auth-service | HS256 с общим секретом — компрометация любого сервиса позволила бы подделывать токены |
 | Почта | **Mailpit** | тестовый SMTP-сервер с веб-интерфейсом — письма видны, но никуда не уходят | — |
-| Запуск | **Docker Compose** | вся система одной командой, healthcheck'и и порядок старта | Kubernetes — избыточно для ноутбука |
+| Запуск | **Docker Compose** | вся система одной командой, healthcheck'и и порядок старта | Kubernetes — в лабораторной №3 (`../lab3`) |
 
 Общий инфраструктурный код (логи, ошибки, JWT, события, outbox, HTTP-клиент, health) вынесен в библиотеку
 `libs/shop_common`. Её, как обычный pip-пакет, ставит в образ каждый сервис. Бизнес-логики в ней нет, сервисы друг
@@ -226,6 +270,26 @@ lab2/
 ├── scripts/                     demo.py, run_tests.py, run_local.py
 └── docs/                        architecture.md, events.md, api.md, openapi/*.json
 ```
+
+## Выводы
+
+- Онлайн-магазин разделён на 6 сервисов по бизнес-возможностям. У каждого своя база, свой API и своя конфигурация,
+  каждый запускается и масштабируется независимо.
+- Синхронный REST используется только там, где без ответа нельзя продолжить (адрес, резерв товара). Остальное
+  взаимодействие идёт через события RabbitMQ. Поэтому падение notification- или payment-service не мешает
+  оформлять заказы.
+- Согласованность данных без распределённых транзакций обеспечена так:
+  - saga — компенсации (отмена заказа → возврат товара на склад);
+  - transactional outbox — события не теряются;
+  - идемпотентные потребители — повторные события не обрабатываются дважды.
+- Сквозные требования решены одинаково для всех сервисов через общую библиотеку:
+  - единый формат ошибок;
+  - JSON-логи с `request_id` через все сервисы и события;
+  - JWT RS256;
+  - health и readiness.
+- Цена микросервисов — сложность. Вместо одного процесса нужно запускать 12 контейнеров, данные согласованы не
+  мгновенно (eventual consistency), отлаживать без трассировки трудно. Для магазина такого размера монолит был бы
+  проще. Микросервисы оправданы, когда части системы развивают разные команды и масштабируют независимо.
 
 ## Ограничения
 
