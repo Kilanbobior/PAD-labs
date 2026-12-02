@@ -27,21 +27,27 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  PYTHONUNBUFFERED: "1"
+  PYTEST_TIMEOUT: "120"          # pytest-timeout: зависший тест падает через 2 минуты с трассировкой
+
 jobs:
   lab1-tests:
     name: CI · lab1 tests
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults: { run: { working-directory: lab1 } }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - run: pip install requests pyyaml numpy snowballstemmer "qdrant-client>=1.12" rank_bm25 pytest
+      - run: pip install requests pyyaml numpy snowballstemmer "qdrant-client>=1.12" rank_bm25 pytest pytest-timeout
       - run: python -m pytest -q
 
   lab2-unit:
     name: CI · lab2 unit tests
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults: { run: { working-directory: lab2 } }
     steps:
       - uses: actions/checkout@v4
@@ -65,7 +71,7 @@ jobs:
       - run: docker compose ps
       - name: End-to-end tests through API Gateway
         run: |
-          pip install pytest httpx
+          pip install pytest pytest-timeout httpx
           python -m pytest tests/e2e -v
       - name: Image sizes
         run: docker images "shop/*"
@@ -79,6 +85,7 @@ jobs:
   lab3-lint:
     name: CI · lab3 validate manifests
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Install kubeconform
@@ -141,7 +148,7 @@ jobs:
           curl -s localhost:8000/api/status
           python lab2/scripts/demo.py
           sleep 61                                     # лимит входа/регистрации — 10 в минуту
-          pip install pytest httpx
+          pip install pytest pytest-timeout httpx
           python -m pytest lab2/tests/e2e -v
       - name: Scaling
         run: |
@@ -169,6 +176,7 @@ jobs:
     needs: [lab1-tests, lab2-unit, lab2-e2e, lab3-lint, lab3-kind]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: read
       packages: write
@@ -209,6 +217,7 @@ jobs:
     name: CD · update GitOps manifests (Argo CD deploys)
     needs: publish
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: write
     steps:
