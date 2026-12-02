@@ -146,6 +146,12 @@ def idempotent_handler(sessionmaker: async_sessionmaker, inbox_model, fn) -> Han
             s.add(inbox_model(event_id=event["event_id"], type=event["type"]))
             try:
                 await s.commit()
-            except IntegrityError:            # параллельный потребитель успел раньше
+            except IntegrityError:
                 await s.rollback()
+                if await s.get(inbox_model, event["event_id"]):
+                    return                    # это же событие уже обработал параллельный потребитель
+                # конфликт с ДРУГИМ событием (например, order.created и order.cancelled одновременно вставляют
+                # платёж по одному заказу): изменения откатились, поэтому бросаем ошибку — шина повторит
+                # событие, и при повторе обработчик увидит уже сохранённые данные
+                raise
     return handler

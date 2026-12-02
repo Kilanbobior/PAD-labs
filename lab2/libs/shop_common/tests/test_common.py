@@ -7,7 +7,9 @@ import pytest
 import respx
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy.orm import DeclarativeBase
+from sqlalchemy import String, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from shop_common.context import request_id_var
 from shop_common.db import init_db, make_engine
@@ -119,4 +121,39 @@ async def test_idempotent_handler(tmp_path):
     await asyncio.gather(h(ev))
     await h(ev)
     assert calls == ["e1"]
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_idempotent_handler_conflict_with_other_event_is_retried(tmp_path):
+    """Два разных события одновременно вставляют строку с одним ключом: проигравшее не должно «потеряться»
+    (раньше IntegrityError глушился и событие считалось обработанным)."""
+    class Item(Base):
+        __tablename__ = "items"
+        key: Mapped[str] = mapped_column(String(8), primary_key=True)
+        status: Mapped[str] = mapped_column(String(16))
+
+    Out, In = outbox_models(Base)
+    engine, sm = make_engine(f"sqlite+aiosqlite:///{tmp_path}/c.db")
+    await init_db(engine, Base, retries=1)
+    gate = asyncio.Event()
+
+    async def upsert(session, event):
+        item = await session.get(Item, "k")
+        gate.set() if event["type"] == "b" else await gate.wait()   # оба прочитали «строки нет»
+        if item is None:
+            session.add(Item(key="k", status=event["type"]))
+        else:
+            item.status = event["type"]
+
+    h = idempotent_handler(sm, In, upsert)
+    ev_a, ev_b = {"event_id": "a1", "type": "a", "data": {}}, {"event_id": "b1", "type": "b", "data": {}}
+    res = await asyncio.gather(h(ev_a), h(ev_b), return_exceptions=True)
+    assert sum(isinstance(r, IntegrityError) for r in res) == 1        # проигравший получает ошибку → повтор
+    for ev, r in zip((ev_a, ev_b), res):
+        if isinstance(r, IntegrityError):
+            await h(ev)                                                 # повтор шиной
+    async with sm() as s:
+        assert (await s.scalar(select(Item.status))) in ("a", "b")
+        assert len((await s.execute(select(In))).scalars().all()) == 2  # оба события обработаны
     await engine.dispose()
