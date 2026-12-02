@@ -5,40 +5,40 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
 resources:
-  - ../../k8s
+- ../../k8s
 
 images:
-  - name: shop/auth-service
-    newName: ghcr.io/kilanbobior/online-shop
-    newTag: auth-service-latest
-  - name: shop/user-service
-    newName: ghcr.io/kilanbobior/online-shop
-    newTag: user-service-latest
-  - name: shop/product-service
-    newName: ghcr.io/kilanbobior/online-shop
-    newTag: product-service-latest
-  - name: shop/order-service
-    newName: ghcr.io/kilanbobior/online-shop
-    newTag: order-service-latest
-  - name: shop/payment-service
-    newName: ghcr.io/kilanbobior/online-shop
-    newTag: payment-service-latest
-  - name: shop/notification-service
-    newName: ghcr.io/kilanbobior/online-shop
-    newTag: notification-service-latest
-  - name: shop/gateway
-    newName: ghcr.io/kilanbobior/online-shop
-    newTag: gateway-latest
-  - name: shop/frontend
-    newName: ghcr.io/kilanbobior/online-shop
-    newTag: frontend-latest
+- name: shop/auth-service
+  newName: ghcr.io/kilanbobior/online-shop
+  newTag: auth-service-78eeb38
+- name: shop/frontend
+  newName: ghcr.io/kilanbobior/online-shop
+  newTag: frontend-78eeb38
+- name: shop/gateway
+  newName: ghcr.io/kilanbobior/online-shop
+  newTag: gateway-78eeb38
+- name: shop/notification-service
+  newName: ghcr.io/kilanbobior/online-shop
+  newTag: notification-service-78eeb38
+- name: shop/order-service
+  newName: ghcr.io/kilanbobior/online-shop
+  newTag: order-service-78eeb38
+- name: shop/payment-service
+  newName: ghcr.io/kilanbobior/online-shop
+  newTag: payment-service-78eeb38
+- name: shop/product-service
+  newName: ghcr.io/kilanbobior/online-shop
+  newTag: product-service-78eeb38
+- name: shop/user-service
+  newName: ghcr.io/kilanbobior/online-shop
+  newTag: user-service-78eeb38
 
-patches:
   # локально образы загружаются в Minikube вручную (imagePullPolicy: Never); здесь — скачиваются из ghcr.io
-  - target:
-      kind: Deployment
-      labelSelector: "app.kubernetes.io/component in (backend,gateway,frontend)"
-    patch: |-
-      - op: add
-        path: /spec/template/spec/containers/0/imagePullPolicy
-        value: IfNotPresent
+patches:
+- patch: |-
+    - op: add
+      path: /spec/template/spec/containers/0/imagePullPolicy
+      value: IfNotPresent
+  target:
+    kind: Deployment
+    labelSelector: app.kubernetes.io/component in (backend,gateway,frontend)
