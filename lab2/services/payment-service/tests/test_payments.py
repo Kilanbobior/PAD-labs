@@ -89,3 +89,13 @@ def test_unknown_order(client):
 def test_invalid_card_token(client):
     oid = new_order(client)
     assert pay(client, oid, "4111111111111111").status_code == 400                # номера карт не принимаются
+
+
+def test_cancel_before_created_is_not_revived(client):
+    """order.cancelled может прийти раньше order.created (параллельная обработка очереди)."""
+    oid = str(uuid.uuid4())
+    data = {"order_id": oid, "user_id": UID, "email": "a@example.com", "total": "50.00", "currency": "MDL"}
+    deliver(client, "order.cancelled", {**data, "reason": "customer"})
+    deliver(client, "order.created", {**data, "status": "pending_payment"})
+    assert client.get(f"/api/payments/{oid}", headers=headers(UID)).json()["status"] == "cancelled"
+    assert pay(client, oid).status_code == 409

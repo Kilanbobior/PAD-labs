@@ -42,8 +42,15 @@ async def on_order_created(session, event, app) -> None:
 
 
 async def on_order_cancelled(session, event, app) -> None:
-    p = await session.scalar(select(Payment).where(Payment.order_id == uuid.UUID(event["data"]["order_id"])))
-    if p and p.status == "pending":
+    d = event["data"]
+    p = await session.scalar(select(Payment).where(Payment.order_id == uuid.UUID(d["order_id"])))
+    if p is None:
+        # события из одной очереди могут обрабатываться параллельно, и order.cancelled иногда приходит раньше
+        # order.created. Записываем платёж сразу отменённым — тогда опоздавший order.created его не «оживит».
+        session.add(Payment(order_id=uuid.UUID(d["order_id"]), user_id=uuid.UUID(d["user_id"]),
+                            amount=Decimal(d["total"]), currency=d["currency"], status="cancelled"))
+        log.info("payment created as cancelled (order.cancelled arrived first)", extra={"order_id": d["order_id"]})
+    elif p.status == "pending":
         p.status = "cancelled"
 
 
